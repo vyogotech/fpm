@@ -13,7 +13,9 @@ lms,https://github.com/frappe/lms,lms,,,,2,,,,,,"v2 only. v1.0.0 predates the SP
 drive,https://github.com/frappe/drive,,branch,develop,0,,,,,,pycrdt>=0.14.4,"drive pins pycrdt==0.12.26, which publishes no cp314 wheel and no abi3 wheel, so nothing can be vendored for the 3.14 target and its Rust sdist cannot be cross-built. pip_overrides raises it to >=0.14.4, which does ship cp314 manylinux wheels; drive's whole python-side use of it is Doc() and doc.get(name, type=Array), both current in 0.14.x. Drop the override once upstream bumps. Release tags stop at v0.3.0 and are long stale; develop is where the app is, and the old tags build with pnpm, which current drive no longer uses"
 print_designer,https://github.com/frappe/print_designer,,,,,,,,,,,
 webshop,https://github.com/frappe/webshop,,branch,develop,0,,,,1,,,no release tags upstream; tracked from develop
-raven,https://github.com/The-Commit-Company/raven,,,,,,,,,,,third party team messaging
+raven,https://github.com/frappe/raven,,,,,3,false,,,,,"v3 only; bundle_deps=false because blurhash-python has no cp314 wheel on PyPI (cp38-cp312 only)"
+education,https://github.com/frappe/education,,,,,16,,,1,,,"v16 only, like erpnext and hrms; requires erpnext"
+whatsapp,https://github.com/frappe/whatsapp,,,,,1,,,,,,official WhatsApp integration for Frappe apps
 pos_awesome,https://github.com/ucraft-com/POS-Awesome,posawesome,branch,develop,15,,,,,,,third party point of sale
 marley,https://github.com/earthians/marley,healthcare,,,,,,,,,,third party health information system
 banking,https://github.com/alyf-de/banking,,,,,,,,,,,third party bank reconciliation
