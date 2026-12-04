@@ -296,6 +296,34 @@ Publish a package to an HTTP or OCI container repository.
 ```bash
 fpm publish <org>/<app>==<version> [--repo repository-name]
 fpm publish --from-file ./my-app-1.0.0.fpm --repo repository-name
+fpm publish --from-bundle ./my-app-1.0.0-bundle --repo ghcr
+```
+
+**Flags:**
+- `--repo`: Target configured repository name
+- `--from-file`: Publish a `.fpm` archive directly
+- `--from-bundle`: Publish a dependency-closure bundle directory as a single OCI artifact (OCI only)
+- `--force`: Overwrite an existing version in the repository
+- `--skip-oci-image`: On OCI repositories, skip publishing the companion expanded OCI container image (`<repo>/images/<org>/<app>:<version>`)
+
+**Dual OCI Publishing (Backwards-Compatible `.fpm` + Expanded OCI Container Image):**
+
+When publishing a `.fpm` package to an OCI registry, `fpm publish` pushes **two** artifacts by default:
+
+1. **`.fpm` OCI Artifact (unchanged)** — `<repo>/<org>/<app>:<version>`
+   Preserves the existing `application/vnd.vyogo.fpm.package.v1.fpm` blob and `vnd.vyogo.fpm.*` annotations so `fpm install`, `fpm exists`, `fpm deps`, and existing operators work without changes. The manifest also carries `vnd.vyogo.fpm.image_ref` pointing to the companion image.
+2. **Expanded OCI Container Image** — `<repo>/images/<org>/<app>:<version>`
+   A standard OCI Image (`application/vnd.oci.image.manifest.v1+json`, `application/vnd.oci.image.config.v1+json`, `application/vnd.oci.image.layer.v1.tar+gzip` layers with matching `rootfs.diff_ids` and normalized `0755`/`0644` permissions) designed for **Kubernetes OCI Image Volumes** (`volumes[].image`) and zero-unzip container mounts:
+   - **Layer 1 (App)**: Unpacked app module (`<app>/...`), compiled desk/SPA assets, `app_metadata.json`, `icon.*`, and `wheels/fpm-lock.txt` (omitting `*.whl`).
+   - **Layer 2 (`site-packages/`, when vendored wheels are present)**: Unpacked PEP 427 wheel contents (`purelib`/`platlib` mapped to `site-packages/`, `scripts` to `site-packages/bin/` with `0755`), ready to mount read-only and add directly to `PYTHONPATH` without running `pip install`:
+
+```yaml
+volumes:
+  - name: app-crm
+    image:
+      reference: ghcr.io/vyogotech/fpm/images/frappe/crm:16.0.2
+      pullPolicy: IfNotPresent
+# Mount at /mnt/apps/crm (readOnly: true) and add /mnt/apps/crm and /mnt/apps/crm/site-packages to PYTHONPATH
 ```
 
 ### Repository Management

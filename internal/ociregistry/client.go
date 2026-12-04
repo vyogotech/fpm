@@ -33,6 +33,21 @@ const (
 //	repoURL: "ghcr.io/vyogotech/fpm" -> "ghcr.io/vyogotech/fpm/myorg/myapp"
 //	repoURL: "localhost:5000"        -> "localhost:5000/fpm/myorg/myapp" (defaults to /fpm/ prefix if root)
 func ResolveRepoPath(baseURL, org, appName string) (string, error) {
+	return resolveRepoPathWithPrefix(baseURL, "", org, appName)
+}
+
+// ResolveImageRepoPath constructs the companion expanded OCI image repository path
+// under an /images/ subpath so standard container images do not collide with .fpm
+// artifact tags queried by older FPM clients.
+// For example:
+//
+//	repoURL: "ghcr.io/vyogotech/fpm" -> "ghcr.io/vyogotech/fpm/images/myorg/myapp"
+//	repoURL: "localhost:5000"        -> "localhost:5000/fpm/images/myorg/myapp"
+func ResolveImageRepoPath(baseURL, org, appName string) (string, error) {
+	return resolveRepoPathWithPrefix(baseURL, "images", org, appName)
+}
+
+func resolveRepoPathWithPrefix(baseURL, infix, org, appName string) (string, error) {
 	raw := strings.TrimSpace(baseURL)
 	// Strip scheme if provided
 	if strings.HasPrefix(raw, "http://") {
@@ -53,8 +68,10 @@ func ResolveRepoPath(baseURL, org, appName string) (string, error) {
 		subPath = "fpm"
 	}
 
-	fullRepo := fmt.Sprintf("%s/%s/%s/%s", regHost, subPath, org, appName)
-	return fullRepo, nil
+	if infix != "" {
+		return fmt.Sprintf("%s/%s/%s/%s/%s", regHost, subPath, infix, org, appName), nil
+	}
+	return fmt.Sprintf("%s/%s/%s/%s", regHost, subPath, org, appName), nil
 }
 
 // NewRepository creates a configured oras remote.Repository instance for a given repo and package.
@@ -63,7 +80,20 @@ func NewRepository(repoConfig config.RepositoryConfig, org, appName string) (*re
 	if err != nil {
 		return nil, fmt.Errorf("invalid repository URL %q: %w", repoConfig.URL, err)
 	}
+	return newRepositoryForRef(repoConfig, fullRef)
+}
 
+// NewImageRepository creates a configured oras remote.Repository instance for the
+// companion expanded OCI image path (<repo>/images/<org>/<appName>).
+func NewImageRepository(repoConfig config.RepositoryConfig, org, appName string) (*remote.Repository, error) {
+	fullRef, err := ResolveImageRepoPath(repoConfig.URL, org, appName)
+	if err != nil {
+		return nil, fmt.Errorf("invalid repository URL %q: %w", repoConfig.URL, err)
+	}
+	return newRepositoryForRef(repoConfig, fullRef)
+}
+
+func newRepositoryForRef(repoConfig config.RepositoryConfig, fullRef string) (*remote.Repository, error) {
 	repo, err := remote.NewRepository(fullRef)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create OCI repository reference for %q: %w", fullRef, err)

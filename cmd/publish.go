@@ -30,6 +30,7 @@ var (
 	publishBundleVer  string
 	publishFromFile   string
 	publishForce      bool
+	publishSkipOCIImg bool
 )
 
 // publishCmd represents the publish command
@@ -180,8 +181,20 @@ to publish from the local FPM app store.`,
 				extraTags = append(extraTags, currentAppMeta.CommitSHA)
 			}
 
+			var pushOpts []ociregistry.PushOption
+			if !publishSkipOCIImg {
+				imageRepoPath, _ := ociregistry.ResolveImageRepoPath(targetRepo.URL, appOrg, appName)
+				fmt.Printf("Pushing expanded OCI image to %s (%s:%s)...\n", targetRepo.Name, imageRepoPath, appVersion)
+				imgDesc, imageRef, err := ociregistry.PushExpandedImage(ctx, targetRepo, fpmFilePathToPublish, currentAppMeta, extraTags)
+				if err != nil {
+					return fmt.Errorf("failed to publish expanded OCI image to %s: %w", targetRepo.Name, err)
+				}
+				fmt.Printf("  Expanded OCI Image: %s (%s, %d bytes)\n", imageRef, imgDesc.Digest.String(), imgDesc.Size)
+				pushOpts = append(pushOpts, ociregistry.WithImageRef(imageRef))
+			}
+
 			fmt.Printf("Pushing OCI package layer and manifest to %s (%s/%s:%s)...\n", targetRepo.Name, appOrg, appName, appVersion)
-			manifestDesc, err := ociregistry.Push(ctx, targetRepo, fpmFilePathToPublish, currentAppMeta, extraTags)
+			manifestDesc, err := ociregistry.Push(ctx, targetRepo, fpmFilePathToPublish, currentAppMeta, extraTags, pushOpts...)
 			if err != nil {
 				return fmt.Errorf("failed to publish to OCI repository %s: %w", targetRepo.Name, err)
 			}
@@ -457,6 +470,7 @@ func init() {
 	publishCmd.Flags().StringVar(&publishBundleAs, "as", "", "With --from-bundle: publish the bundle under this <org>/<name> instead of its root package's coordinate, e.g. vyogotech/fcloud-stack")
 	publishCmd.Flags().StringVar(&publishBundleVer, "bundle-version", "", "With --from-bundle: version to publish the bundle as (default: the root package's version)")
 	publishCmd.Flags().BoolVar(&publishForce, "force", false, "Overwrite existing package version in repository")
+	publishCmd.Flags().BoolVar(&publishSkipOCIImg, "skip-oci-image", false, "When publishing to an OCI repository, skip publishing the companion expanded OCI image (<repo>/images/<org>/<app>:<version>)")
 
 	rootCmd.AddCommand(publishCmd)
 }

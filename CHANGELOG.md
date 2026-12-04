@@ -5,6 +5,30 @@ All notable changes to the Frappe Package Manager (FPM) project will be document
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Dual OCI publishing: expanded container image alongside `.fpm` artifacts.**
+  Pushing a `.fpm` package to an OCI repository now publishes two manifests by default:
+  1. The existing `.fpm` OCI artifact at `<repo>/<org>/<app>:<version>` remains
+     unchanged (`application/vnd.vyogo.fpm.package.v1.fpm`) for full backwards
+     compatibility with existing `fpm` clients and `frappe-operator`, with
+     `vnd.vyogo.fpm.image_ref` stamped on its manifest.
+  2. A companion standard OCI Container Image (`application/vnd.oci.image.manifest.v1+json`
+     + `application/vnd.oci.image.config.v1+json` with matching `rootfs.diff_ids` and
+     empty `artifactType`) at `<repo>/images/<org>/<app>:<version>` for Kubernetes OCI
+     Image Volume mounts:
+     - Layer 1 (`tar+gzip`): unpacked app module, compiled desk/SPA assets,
+       `app_metadata.json`, `icon.*`, and `wheels/fpm-lock.txt` (omitting `*.whl`).
+     - Layer 2 (`tar+gzip`, when vendored wheels exist): PEP 427 unpacked Python
+       dependencies under `site-packages/` (`purelib`/`platlib` -> `site-packages/`,
+       `scripts` -> `site-packages/bin/`) so pods can mount read-only and add
+       `<mount>` and `<mount>/site-packages` directly to `PYTHONPATH` without running
+       `pip install`.
+- **`--skip-oci-image` flag on `fpm publish`** to opt out of pushing the companion
+  expanded OCI image when publishing to an OCI registry.
+
 ## [4.7.0] - 2026-10-14
 
 ### Fixed

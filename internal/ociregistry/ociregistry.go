@@ -59,12 +59,35 @@ const (
 	AnnotationPublisher           = "vnd.vyogo.fpm.publisher"
 	AnnotationAuthor              = "vnd.vyogo.fpm.author"
 	AnnotationEmail               = "vnd.vyogo.fpm.email"
+	AnnotationImageRef            = "vnd.vyogo.fpm.image_ref"
+	AnnotationImageLayout         = "vnd.vyogo.fpm.image_layout"
 )
 
+type pushConfig struct {
+	imageRef string
+}
+
+// PushOption configures optional behavior on Push.
+type PushOption func(*pushConfig)
+
+// WithImageRef stamps the companion expanded OCI image reference on the .fpm artifact manifest.
+func WithImageRef(ref string) PushOption {
+	return func(c *pushConfig) {
+		c.imageRef = ref
+	}
+}
+
 // Push uploads an FPM package file and its metadata to the specified OCI repository.
-func Push(ctx context.Context, repoConfig config.RepositoryConfig, fpmFilePath string, appMeta *metadata.AppMetadata, extraTags []string) (ocispec.Descriptor, error) {
+func Push(ctx context.Context, repoConfig config.RepositoryConfig, fpmFilePath string, appMeta *metadata.AppMetadata, extraTags []string, opts ...PushOption) (ocispec.Descriptor, error) {
 	if appMeta == nil {
 		return ocispec.Descriptor{}, fmt.Errorf("app metadata is required for push")
+	}
+
+	var cfg pushConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
 	}
 
 	repo, err := NewRepository(repoConfig, appMeta.Org, appMeta.AppName)
@@ -109,6 +132,9 @@ func Push(ctx context.Context, repoConfig config.RepositoryConfig, fpmFilePath s
 
 	// 4. Build manifest annotations
 	annotations := buildAnnotations(appMeta, filepath.Base(fpmFilePath), checksumHex)
+	if cfg.imageRef != "" {
+		annotations[AnnotationImageRef] = cfg.imageRef
+	}
 
 	// 5. Pack manifest (with OCI 1.1 subject descriptor if required app exists in registry)
 	packOpts := oras.PackManifestOptions{
