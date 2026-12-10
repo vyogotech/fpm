@@ -68,18 +68,15 @@ on:
         required: false
         default: 'release'
 
-# The nightly cron is deliberately off. It ran daily at 02:00 UTC and was idempotent —
-# the plan queries the registries and skips versions they already have — but a mirror
-# that publishes on its own schedule is not something a cloud launch can hold still,
-# and an unattended run had nobody reading the report that says an app was withheld.
-# Runs are on demand until that changes: `gh workflow run mirror.yml -f apps=<slug>`.
+# Monthly schedule on the 1st at 02:00 UTC to keep up with upstream releases without
+# growing registry storage unnecessarily. Runs remain idempotent (`fpm exists` skips
+# already-published versions) and can also be triggered on demand via workflow_dispatch:
+# `gh workflow run mirror.yml -f apps=<slug>`.
 #
-# When restoring it, note that GitHub registers a schedule only from the DEFAULT branch,
-# so re-adding the block below has no effect until it lands there — which is why the
-# trigger lives on main even though the run itself checks out release.
-#
-#  schedule:
-#    - cron: '0 2 * * *'
+# Note: GitHub registers schedules only from the DEFAULT branch (main), even though
+# the workflow itself defaults catalog_ref to `release`.
+  schedule:
+    - cron: '0 2 1 * *'
 
 # GITHUB_TOKEN is the pipeline's own credential: `packages: write` lets it push to
 # ghcr.io/<owner>/<repo>, with no PAT to provision or rotate.

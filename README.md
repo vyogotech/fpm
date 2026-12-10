@@ -39,6 +39,54 @@ FPM supports the application lifecycle from source checkout to deployment:
 
 A production package vendors Python dependencies by default. FPM also builds classic Frappe assets and supported JavaScript frontends during packaging, so the target bench does not need to run a frontend build.
 
+## Bench vs. FPM (for Frappe developers)
+
+If you already know `bench`, this is how FPM maps to your workflow:
+
+| Traditional `bench` workflow | With FPM | Why it matters |
+| --- | --- | --- |
+| `bench get-app <git-url>` | `fpm install frappe/<app> --bench-path <bench>` | Pulls a prebuilt artifact instead of running `git clone` on the server. |
+| `bench build` / `yarn build` | Happens inside `fpm package` | Target bench needs **no Node.js, yarn, or esbuild**. |
+| `pip install -r requirements.txt` | Uses vendored `wheels/` (`--no-index`) | Works offline and pins exact dependency versions in `wheels/fpm-lock.txt`. |
+| `bench --site <site> install-app` | `fpm install ... --site <site>` | Installs `required_apps` in dependency order with automatic rollback on error. |
+
+## What's inside a `.fpm` package
+
+A `.fpm` file is a standard ZIP archive containing everything needed to run the app on a bench without Git, Node.js, or PyPI:
+
+```text
+<app>-<version>.fpm (ZIP archive)
+├── app_metadata.json           # App title, license, commit SHA, required_apps, checksum, bundle keys
+├── icon.svg / icon.png         # Extracted app icon for registries & UI catalogues
+├── <app>/
+│   ├── hooks.py                # Frappe Python module
+│   └── public/
+│       ├── dist/               # Pre-compiled esbuild JS/CSS desk bundles
+│       └── frontend/           # Pre-compiled Vite SPA (for apps like CRM, Wiki, LMS)
+└── wheels/
+    ├── fpm-lock.txt            # Exact pinned Python packages
+    └── *.whl                   # Pre-downloaded Linux x86_64 Python wheels
+```
+
+## Video walkthroughs
+
+Reproducible terminal recordings ([`docs/demos/`](docs/demos/README.md)) generated with VHS against a live Frappe v16 bench:
+
+### 1. Install FPM & install an app ([`01-install.tape`](docs/demos/01-install.tape))
+Installs the `fpm` CLI, configures `https://fpm.vyogo.tech`, searches packages, and installs `frappe/whatsapp` onto `dev.localhost` with offline wheels.
+
+![Install FPM and install an app](docs/demos/01-install.gif)
+
+### 2. Create a `.fpm` package ([`02-package.tape`](docs/demos/02-package.tape))
+Packages `frappe/print_designer` (`v1.6.7`), compiles its 5 desk bundles, and vendors Python 3.14 wheels into `print_designer-1.6.7.fpm`.
+
+![Create a .fpm package](docs/demos/02-package.gif)
+
+### 3. Inspect what's inside a `.fpm` package ([`03-inspect.tape`](docs/demos/03-inspect.tape))
+Unpacks `crm-16.0.2.fpm` to show `app_metadata.json`, `wheels/fpm-lock.txt`, and compiled SPA frontend assets.
+
+![Inspect what's inside a .fpm package](docs/demos/03-inspect.gif)
+
 ## Install the CLI
 
 Download a release binary from [GitHub Releases](https://github.com/vyogotech/fpm/releases), or use the installer on Linux and macOS:
@@ -79,6 +127,20 @@ fpm install frappe/erpnext==<version> --bench-path /path/to/frappe-bench
 ```
 
 Use `--repo vyogo` when you want to select the hosted repository explicitly instead of using the default repository.
+
+## Automated upstream mirror (`https://fpm.vyogo.tech` & GHCR)
+
+To keep hosted packages in sync with upstream Frappe releases without manual packaging, FPM runs a GitHub Actions mirror pipeline ([`.github/workflows/mirror.yml`](.github/workflows/mirror.yml)) driven by [`catalog/apps.csv`](catalog/apps.csv).
+
+**How each mirror run keeps packages current and verified:**
+
+1. **Upstream discovery & idempotency:** Checks upstream GitHub release tags (latest patch per configured major line) or tracked branches, queries the target registries with `fpm exists`, and skips versions that are already published.
+2. **Tiered dependency waves:** Builds and publishes Tier 0 standalone apps first (`erpnext`, `crm`, `builder`, `insights`, `wiki`, `lms`, `drive`, `payments`, `gameplan`, `print_designer`, `raven`, `whatsapp`), then runs Tier 1 apps (`hrms`, `webshop`, `education`) once their `required_apps` are available to pin against.
+3. **Full asset & wheel build:** Compiles classic `bench build` desk bundles and Vite SPAs against Frappe `version-16`, and vendors `manylinux2014_x86_64` Python 3.14 wheels offline.
+4. **Live container install gate (`--verify-install`):** Every built `.fpm` package is test-installed into a throwaway Frappe v16 container (`docker.io/vyogo/erpnext:sne-version-16`) before it is allowed to publish—withholding any broken build before users ever see it.
+5. **Dual-backend publishing:** Publishes each verified build to both [`https://fpm.vyogo.tech`](https://fpm.vyogo.tech) and GHCR (`ghcr.io/vyogotech/fpm`).
+
+> **Schedule:** [`.github/workflows/mirror.yml`](.github/workflows/mirror.yml) runs on a **monthly schedule** (`0 2 1 * *` — 1st of each month at `02:00 UTC`) to keep repository storage bounded while tracking upstream releases, and can also be triggered on demand via **Actions → FPM Catalog Mirror & GHCR Prepopulation** (`gh workflow run mirror.yml`).
 
 ## Package, publish, and install an app
 
@@ -149,8 +211,6 @@ Or publish a package file directly:
 ```bash
 fpm publish --from-file ./my_app-1.0.0.fpm --repo company
 ```
-
-When publishing to an OCI repository, FPM publishes the `.fpm` artifact and, by default, a companion expanded OCI image. Skip the companion image with `--skip-oci-image`.
 
 ### 4. Search and install it
 
