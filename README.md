@@ -70,19 +70,19 @@ A `.fpm` file is a standard ZIP archive containing everything needed to run the 
 
 ## Video walkthroughs
 
-Reproducible terminal recordings ([`docs/demos/`](docs/demos/README.md)) generated with VHS against a live Frappe v16 bench:
+Walkthroughs recorded against a live Frappe v16 bench:
 
-### 1. Install FPM & install an app ([`01-install.tape`](docs/demos/01-install.tape))
+### 1. Install FPM & install an app
 Installs the `fpm` CLI, configures `https://fpm.vyogo.tech`, searches packages, and installs `frappe/whatsapp` onto `dev.localhost` with offline wheels.
 
 ![Install FPM and install an app](docs/demos/01-install.gif)
 
-### 2. Create a `.fpm` package ([`02-package.tape`](docs/demos/02-package.tape))
+### 2. Create a `.fpm` package
 Packages `frappe/print_designer` (`v1.6.7`), compiles its 5 desk bundles, and vendors Python 3.14 wheels into `print_designer-1.6.7.fpm`.
 
 ![Create a .fpm package](docs/demos/02-package.gif)
 
-### 3. Inspect what's inside a `.fpm` package ([`03-inspect.tape`](docs/demos/03-inspect.tape))
+### 3. Inspect what's inside a `.fpm` package
 Unpacks `crm-16.0.2.fpm` to show `app_metadata.json`, `wheels/fpm-lock.txt`, and compiled SPA frontend assets.
 
 ![Inspect what's inside a .fpm package](docs/demos/03-inspect.gif)
