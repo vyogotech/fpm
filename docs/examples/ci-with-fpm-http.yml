@@ -1,0 +1,132 @@
+# Example GitHub Actions workflow for a Frappe app WITH FPM + HTTP / WebDAV Repository.
+# Copy to `.github/workflows/fpm-release-http.yml` in your Frappe app repository and
+# configure FPM_HTTP_URL, FPM_HTTP_USER, and FPM_HTTP_PASSWORD repository secrets.
+
+name: Build & Publish FPM Package (HTTP)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    tags:
+      - "v*.*.*"
+
+env:
+  APP_ORG: myorg
+  APP_NAME: my_app
+  PYTHON_VERSION: "3.14"
+  TARGET_PLATFORM: manylinux2014_x86_64
+  FRAPPE_REF: version-16
+  HTTP_REPO_URL: https://fpm.example.com
+
+jobs:
+  package-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out app repository
+        uses: actions/checkout@v4
+
+      - name: Install FPM CLI
+        run: curl -fsSL https://raw.githubusercontent.com/vyogotech/fpm/main/install.sh | bash
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build test package (dry verification)
+        run: |
+          mkdir -p dist
+          fpm package . \
+            --version "0.0.0-pr.${{ github.event.pull_request.number }}" \
+            --org "${{ env.APP_ORG }}" \
+            --app-name "${{ env.APP_NAME }}" \
+            --python-version "${{ env.PYTHON_VERSION }}" \
+            --platform "${{ env.TARGET_PLATFORM }}" \
+            --frappe-ref "${{ env.FRAPPE_REF }}" \
+            --output-path ./dist
+          ls -lh ./dist/*.fpm
+
+  publish-fpm:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out app repository
+        uses: actions/checkout@v4
+
+      - name: Install FPM CLI
+        run: curl -fsSL https://raw.githubusercontent.com/vyogotech/fpm/main/install.sh | bash
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Configure HTTP FPM repository
+        run: |
+          fpm repo add corp "${{ env.HTTP_REPO_URL }}" \
+            --type http \
+            --username "${{ secrets.FPM_HTTP_USER }}"
+
+      - name: Derive package version from git tag
+        id: meta
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check if package is already published (idempotency guard)
+        id: check
+        env:
+          FPM_REPO_CORP_PASSWORD: ${{ secrets.FPM_HTTP_PASSWORD }}
+        run: |
+          set +e
+          fpm exists "${{ env.APP_ORG }}/${{ env.APP_NAME }}==${{ steps.meta.outputs.version }}" \
+            --repo corp \
+            --platform "${{ env.TARGET_PLATFORM }}" \
+            --python-version "${{ env.PYTHON_VERSION }}" \
+            --commit "${{ github.sha }}"
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" -eq 10 ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "fpm exists failed with exit code $rc" >&2
+            exit "$rc"
+          fi
+
+      - name: Package .fpm artifact
+        if: steps.check.outputs.exists == 'false'
+        env:
+          FPM_REPO_CORP_PASSWORD: ${{ secrets.FPM_HTTP_PASSWORD }}
+        run: |
+          mkdir -p dist
+          fpm package . \
+            --version "${{ steps.meta.outputs.version }}" \
+            --org "${{ env.APP_ORG }}" \
+            --app-name "${{ env.APP_NAME }}" \
+            --python-version "${{ env.PYTHON_VERSION }}" \
+            --platform "${{ env.TARGET_PLATFORM }}" \
+            --frappe-ref "${{ env.FRAPPE_REF }}" \
+            --repo corp \
+            --output-path ./dist
+
+      - name: Publish .fpm package to HTTP repository
+        if: steps.check.outputs.exists == 'false'
+        env:
+          FPM_REPO_CORP_PASSWORD: ${{ secrets.FPM_HTTP_PASSWORD }}
+        run: |
+          PKG_FILE=$(ls dist/*.fpm | head -n 1)
+          fpm publish --from-file "$PKG_FILE" --repo corp

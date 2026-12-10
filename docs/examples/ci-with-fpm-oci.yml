@@ -1,0 +1,160 @@
+# Example GitHub Actions workflow for a Frappe app WITH FPM + OCI Registry (GHCR).
+# Copy to `.github/workflows/fpm-release.yml` in your Frappe app repository and
+# update APP_ORG, APP_NAME, FRAPPE_REF, PYTHON_VERSION, and TARGET_PLATFORM.
+
+name: Build & Publish FPM Package (OCI)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    tags:
+      - "v*.*.*"
+
+env:
+  APP_ORG: myorg
+  APP_NAME: my_app
+  PYTHON_VERSION: "3.14"
+  TARGET_PLATFORM: manylinux2014_x86_64
+  FRAPPE_REF: version-16
+  OCI_REPO_URL: ghcr.io/${{ github.repository_owner }}/fpm
+
+jobs:
+  package-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out app repository
+        uses: actions/checkout@v4
+
+      - name: Install FPM CLI
+        run: curl -fsSL https://raw.githubusercontent.com/vyogotech/fpm/main/install.sh | bash
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build test package (dry verification)
+        run: |
+          mkdir -p dist
+          fpm package . \
+            --version "0.0.0-pr.${{ github.event.pull_request.number }}" \
+            --org "${{ env.APP_ORG }}" \
+            --app-name "${{ env.APP_NAME }}" \
+            --python-version "${{ env.PYTHON_VERSION }}" \
+            --platform "${{ env.TARGET_PLATFORM }}" \
+            --frappe-ref "${{ env.FRAPPE_REF }}" \
+            --output-path ./dist
+          ls -lh ./dist/*.fpm
+
+  publish-fpm:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out app repository
+        uses: actions/checkout@v4
+
+      - name: Install FPM CLI
+        run: curl -fsSL https://raw.githubusercontent.com/vyogotech/fpm/main/install.sh | bash
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Configure OCI repository
+        run: |
+          fpm repo add ghcr "${{ env.OCI_REPO_URL }}" \
+            --type oci \
+            --username "${{ github.actor }}"
+
+      - name: Derive package version from git tag
+        id: meta
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check if package is already published (idempotency guard)
+        id: check
+        env:
+          FPM_REPO_GHCR_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          fpm exists "${{ env.APP_ORG }}/${{ env.APP_NAME }}==${{ steps.meta.outputs.version }}" \
+            --repo ghcr \
+            --platform "${{ env.TARGET_PLATFORM }}" \
+            --python-version "${{ env.PYTHON_VERSION }}" \
+            --commit "${{ github.sha }}"
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" -eq 10 ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "fpm exists failed with exit code $rc" >&2
+            exit "$rc"
+          fi
+
+      - name: Package .fpm artifact
+        if: steps.check.outputs.exists == 'false'
+        env:
+          FPM_REPO_GHCR_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          fpm package . \
+            --version "${{ steps.meta.outputs.version }}" \
+            --org "${{ env.APP_ORG }}" \
+            --app-name "${{ env.APP_NAME }}" \
+            --python-version "${{ env.PYTHON_VERSION }}" \
+            --platform "${{ env.TARGET_PLATFORM }}" \
+            --frappe-ref "${{ env.FRAPPE_REF }}" \
+            --repo ghcr \
+            --output-path ./dist
+
+      - name: Publish .fpm package to GHCR
+        if: steps.check.outputs.exists == 'false'
+        env:
+          FPM_REPO_GHCR_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PKG_FILE=$(ls dist/*.fpm | head -n 1)
+          fpm publish --from-file "$PKG_FILE" --repo ghcr
+
+  deploy-production:
+    needs: publish-fpm
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install package onto remote Frappe bench
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          # On the target server:
+          # fpm repo add ghcr "${{ env.OCI_REPO_URL }}" --type oci --username deploy-bot
+          # export FPM_REPO_GHCR_PASSWORD="..."
+          #
+          # Preview the dependency and install plan first if desired:
+          # fpm install "${{ env.APP_ORG }}/${{ env.APP_NAME }}==${VERSION#v}" \
+          #   --bench-path /home/frappe/frappe-bench \
+          #   --dry-run
+          #
+          # Install into the bench and onto the site (--overwrite replaces an existing bench copy):
+          # fpm install "${{ env.APP_ORG }}/${{ env.APP_NAME }}==${VERSION#v}" \
+          #   --bench-path /home/frappe/frappe-bench \
+          #   --site prod.example.com \
+          #   --overwrite
+          echo "Deploy target runs: fpm install ${{ env.APP_ORG }}/${{ env.APP_NAME }}==${VERSION#v} --bench-path /home/frappe/frappe-bench --site prod.example.com --overwrite"

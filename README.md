@@ -398,6 +398,7 @@ my_app-1.0.0.fpm
 ## Documentation
 
 - [`QUICK_START.md`](QUICK_START.md) — local HTTP repository walkthrough.
+- [`docs/ci-workflow.md`](docs/ci-workflow.md) — CI/CD workflow for Frappe apps (without FPM vs. with FPM, plus GitHub Actions snippets).
 - [`fpm-repo-README.md`](fpm-repo-README.md) — complete HTTP repository deployment guide.
 - [`catalog/README.md`](catalog/README.md) — catalog format and mirroring behavior.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — development and contribution workflow.

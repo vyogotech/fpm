@@ -1,0 +1,64 @@
+# Example GitHub Actions workflow for a Frappe app WITHOUT FPM.
+# Copy to `.github/workflows/ci.yml` in your Frappe app repository and adjust
+# the app name, Python version, and deployment target.
+
+name: CI / CD (Without FPM)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    tags:
+      - "v*.*.*"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out app repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Run linters / unit checks
+        run: |
+          python -m pip install --upgrade pip ruff pytest
+          ruff check .
+          # In a typical setup without prebuilt FPM artifacts, full Frappe tests
+          # require provisioning a bench, MariaDB, Redis, and Node in CI.
+
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out app repository
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release (source tarball only)
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+
+  deploy-staging:
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via bench get-app over SSH
+        env:
+          APP_TAG: ${{ github.ref_name }}
+        run: |
+          # Every target server needs git, Node.js/yarn, pip access, and build RAM:
+          # ssh deploy@staging.example.com "
+          #   cd /home/frappe/frappe-bench &&
+          #   bench get-app --branch $APP_TAG https://github.com/myorg/my_app.git &&
+          #   bench build --app my_app &&
+          #   bench --site site1.local migrate
+          # "
+          echo "Deploying $APP_TAG via bench get-app on target host"
